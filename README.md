@@ -81,5 +81,7 @@ python3 detector.py --port /dev/ttyUSB0
 - **IP Webcam** (Android) or a similar app: start the server, then pass the stream URL,
   e.g. `--camera http://192.168.1.5:8080/video`. Laptop and phone must be on the same Wi-Fi.
   Lock exposure and white balance in the app (the tuner's `e`/`w` keys only work on USB cameras).
-- **DroidCam**: the phone appears as `/dev/videoN`, so use `--camera N`.
+- **DroidCam** (iPhone or Android): no laptop driver needed, use its built-in stream
+  `--camera http://PHONE_IP:4747/video`. Only one client at a time: close any browser tab
+  showing the stream, and don't run the tuner and detector together.
 - Mount the phone rigidly above the pick spot and keep it on the charger.
