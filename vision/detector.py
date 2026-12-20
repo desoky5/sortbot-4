@@ -1,0 +1,239 @@
+#!/usr/bin/env python3
+"""SortBot colour detector: reads the box colour at the pick spot and sends it to the ESP32.
+
+Usage:
+  python3 detector.py --dry-run              # no ESP32: fakes the arm's replies
+  python3 detector.py --port /dev/ttyUSB0    # real ESP32
+
+Needs hsv_ranges.json from hsv_tuner.py. Protocol: ../PROTOCOL.md
+
+Keys (click the image window first):
+  arrow keys / drag   move the region of interest (ROI) over the pick spot
+  + / -               make the ROI bigger / smaller
+  s                   save the ROI to roi.json
+  q or Esc            quit
+"""
+import argparse
+import json
+import time
+from collections import Counter, deque
+from pathlib import Path
+
+import cv2
+import numpy as np
+
+from hsv_tuner import hsv_mask
+
+HERE = Path(__file__).parent
+RANGES_FILE = HERE / "hsv_ranges.json"
+ROI_FILE = HERE / "roi.json"
+WIN = "SortBot detector"
+COMMANDS = {"red": "R", "green": "G", "blue": "B"}
+DRAW = {"red": (0, 0, 255), "green": (0, 200, 0), "blue": (255, 0, 0)}
+
+# Decision parameters: tune these on the real setup.
+MIN_FRACTION = 0.30   # a colour must cover at least this share of the ROI
+VOTE_FRAMES = 15      # look at the last N frames ...
+VOTE_NEEDED = 12      # ... and need this many to agree
+
+
+# --------------------------------------------------------------------------
+# TODO 1: how much of the ROI is each colour?
+# --------------------------------------------------------------------------
+def colour_fractions(roi_bgr, ranges):
+    """Return {"red": 0.0-1.0, "green": ..., "blue": ...}.
+
+    Each value is the share of ROI pixels inside that colour's HSV range.
+    Hints:
+      - convert roi_bgr to HSV with cv2.cvtColor
+      - hsv_mask(hsv, *ranges[name]) gives a 0/255 image for one colour
+      - the share of white pixels = (number of 255s) / (number of pixels)
+      - optional: cv2.medianBlur(mask, 5) removes salt-and-pepper noise first
+    """
+    return {name: 0.0 for name in ranges}  # replace this line
+
+
+# --------------------------------------------------------------------------
+# TODO 2: one frame's guess, then a vote over many frames
+# --------------------------------------------------------------------------
+def frame_guess(fractions):
+    """Return the colour name for this frame, or None if no box / unclear.
+
+    Rule: the colour with the largest fraction wins, but only if that fraction
+    is at least MIN_FRACTION. Otherwise return None (empty spot, or the arm).
+    """
+    return None  # replace this line
+
+
+def vote(history):
+    """history is a deque of the last VOTE_FRAMES guesses (names or None).
+
+    Return a colour only if the deque is full and at least VOTE_NEEDED of
+    its entries are that same colour. Otherwise return None.
+    Hint: collections.Counter(history).most_common(1)
+    """
+    return None  # replace this line
+
+
+# --------------------------------------------------------------------------
+# Serial link (done). Both classes have the same two methods.
+# --------------------------------------------------------------------------
+class SerialLink:
+    def __init__(self, port, baud=115200):
+        import serial  # pyserial
+        self.ser = serial.Serial(port, baud, timeout=0)
+        self.buf = b""
+
+    def send(self, line):
+        self.ser.write((line + "\n").encode())
+
+    def read_line(self):
+        """Return one complete line from the ESP32 (without newline), or None."""
+        self.buf += self.ser.read(256)
+        if b"\n" not in self.buf:
+            return None
+        line, self.buf = self.buf.split(b"\n", 1)
+        line = line.decode(errors="replace").strip()
+        if line.startswith("#"):          # ESP32 debug output
+            print(f"  esp32 {line}")
+            return self.read_line()
+        return line or self.read_line()
+
+
+class FakeLink:
+    """Pretends to be the ESP32: READY at start, then BUSY, DONE, READY per command."""
+
+    def __init__(self, move_time=3.0):
+        self.queue = deque([(time.time() + 1.0, "READY")])
+        self.move_time = move_time
+
+    def send(self, line):
+        now = time.time()
+        self.queue += [(now, "BUSY"), (now + self.move_time, "DONE"),
+                       (now + self.move_time, "READY")]
+
+    def read_line(self):
+        if self.queue and self.queue[0][0] <= time.time():
+            return self.queue.popleft()[1]
+        return None
+
+
+# --------------------------------------------------------------------------
+# ROI helpers (done)
+# --------------------------------------------------------------------------
+def load_roi(w, h):
+    if ROI_FILE.exists():
+        return json.loads(ROI_FILE.read_text())
+    return {"x": w // 2 - 40, "y": h // 2 - 40, "size": 80}
+
+
+def clamp_roi(roi, w, h):
+    roi["size"] = int(np.clip(roi["size"], 20, min(w, h)))
+    roi["x"] = int(np.clip(roi["x"], 0, w - roi["size"]))
+    roi["y"] = int(np.clip(roi["y"], 0, h - roi["size"]))
+
+
+def draw(view, roi, fractions, guess, state, sent):
+    x, y, s = roi["x"], roi["y"], roi["size"]
+    cv2.rectangle(view, (x, y), (x + s, y + s), DRAW.get(guess, (255, 255, 255)), 2)
+    lines = [f"state: {state}" + (f"   last sent: {sent}" if sent else "")]
+    lines += [f"{n:5s} {100 * f:5.1f}%" for n, f in fractions.items()]
+    for i, text in enumerate(lines):
+        org = (10, 25 + 22 * i)
+        cv2.putText(view, text, org, cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 0, 0), 3)
+        cv2.putText(view, text, org, cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255, 255, 255), 1)
+
+
+def main():
+    ap = argparse.ArgumentParser(description="SortBot colour detector")
+    ap.add_argument("--camera", type=int, default=0, help="N in /dev/videoN")
+    ap.add_argument("--port", help="ESP32 serial port, e.g. /dev/ttyUSB0")
+    ap.add_argument("--dry-run", action="store_true", help="no ESP32, fake its replies")
+    args = ap.parse_args()
+    if not (args.port or args.dry_run):
+        raise SystemExit("Give --port /dev/ttyUSBx or --dry-run")
+    if not RANGES_FILE.exists():
+        raise SystemExit(f"{RANGES_FILE.name} missing: run hsv_tuner.py and save r, g, b")
+    ranges = json.loads(RANGES_FILE.read_text())
+
+    cap = cv2.VideoCapture(args.camera, cv2.CAP_V4L2)
+    if not cap.isOpened():
+        raise SystemExit(f"Cannot open /dev/video{args.camera}")
+    cap.set(cv2.CAP_PROP_FRAME_WIDTH, 640)
+    cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 480)
+    ok, frame = cap.read()
+    if not ok:
+        raise SystemExit("Camera gives no frames")
+    H, W = frame.shape[:2]
+    roi = load_roi(W, H)
+
+    def on_mouse(event, mx, my, flags, _):
+        if event == cv2.EVENT_LBUTTONDOWN or (event == cv2.EVENT_MOUSEMOVE
+                                              and flags & cv2.EVENT_FLAG_LBUTTON):
+            roi["x"], roi["y"] = mx - roi["size"] // 2, my - roi["size"] // 2
+    cv2.namedWindow(WIN)
+    cv2.setMouseCallback(WIN, on_mouse)
+
+    link = FakeLink() if args.dry_run else SerialLink(args.port)
+    history = deque(maxlen=VOTE_FRAMES)
+    state = "WAIT_READY"   # WAIT_READY -> DETECTING -> WAIT_DONE -> WAIT_READY ...
+    sent = None
+    print(__doc__)
+
+    try:
+        while True:
+            ok, frame = cap.read()
+            if not ok:
+                print("Camera stopped sending frames")
+                break
+            clamp_roi(roi, W, H)
+            x, y, s = roi["x"], roi["y"], roi["size"]
+            fractions = colour_fractions(frame[y:y + s, x:x + s], ranges)
+            guess = frame_guess(fractions)
+            history.append(guess)
+
+            reply = link.read_line()
+            if reply:
+                print(f"  esp32 -> {reply}")
+
+            # ------------------------------------------------------------------
+            # TODO 3: the protocol state machine (see ../PROTOCOL.md)
+            #   WAIT_READY: when reply == "READY": clear history, go DETECTING
+            #   DETECTING:  colour = vote(history); if one: link.send(COMMANDS[colour]),
+            #               remember it in `sent`, print it, go WAIT_DONE
+            #   WAIT_DONE:  when reply == "DONE": go WAIT_READY
+            #   any state:  if reply starts with "ERR": print it
+            # Why clear history on READY: frames from before/while the arm moved
+            # must not vote for the next box.
+            # ------------------------------------------------------------------
+
+            view = frame.copy()
+            draw(view, roi, fractions, guess, state, sent)
+            cv2.imshow(WIN, view)
+
+            code = cv2.waitKeyEx(1)
+            key = chr(code & 0xFF) if code != -1 else "\0"
+            if key == "q" or code == 27:
+                break
+            elif key in "+=":
+                roi["size"] += 10
+            elif key == "-":
+                roi["size"] -= 10
+            elif key == "s":
+                ROI_FILE.write_text(json.dumps(roi) + "\n")
+                print(f"  saved ROI {roi}")
+            elif code in (65361, 2424832):  # left
+                roi["x"] -= 5
+            elif code in (65363, 2555904):  # right
+                roi["x"] += 5
+            elif code in (65362, 2490368):  # up
+                roi["y"] -= 5
+            elif code in (65364, 2621440):  # down
+                roi["y"] += 5
+    finally:
+        cap.release()
+        cv2.destroyAllWindows()
+
+
+if __name__ == "__main__":
+    main()
