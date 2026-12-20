@@ -50,6 +50,14 @@ def mean_hsv(bgr):
     return tuple(int(x) for x in cv2.cvtColor(mean, cv2.COLOR_BGR2HSV)[0, 0])
 
 
+def shrink(frame, width=640):
+    """Scale big phone frames (e.g. 1280x720) down: faster, and the windows fit."""
+    if frame.shape[1] <= width:
+        return frame.copy()
+    height = round(frame.shape[0] * width / frame.shape[1])
+    return cv2.resize(frame, (width, height), interpolation=cv2.INTER_AREA)
+
+
 class LatestFrameStream:
     """Network camera (phone) reader. A thread keeps only the newest frame, so
     read() never returns old buffered frames (they would show the past)."""
@@ -79,7 +87,9 @@ class LatestFrameStream:
         for _ in range(200):          # wait up to 2 s for the first frame
             with self.lock:
                 if self.frame is not None or not self.ok:
-                    return self.ok, None if self.frame is None else self.frame.copy()
+                    if self.frame is None:
+                        return self.ok, None
+                    return self.ok, shrink(self.frame)
             time.sleep(0.01)
         return False, None
 
