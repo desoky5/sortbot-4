@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Live HSV threshold tuner for SortBot.
 
-Usage:  python3 hsv_tuner.py [--camera 0]
+Usage:  python3 hsv_tuner.py [--camera 0 | --camera http://PHONE_IP:8080/video]
 
 Left: camera image (the box marks the sampling patch). Right: pixels that pass.
 If H min > H max, the hue range wraps through 0 - that is how you select red.
@@ -50,16 +50,78 @@ def mean_hsv(bgr):
     return tuple(int(x) for x in cv2.cvtColor(mean, cv2.COLOR_BGR2HSV)[0, 0])
 
 
+class LatestFrameStream:
+    """Network camera (phone) reader. A thread keeps only the newest frame, so
+    read() never returns old buffered frames (they would show the past)."""
+
+    def __init__(self, url):
+        import threading
+        self.cap = cv2.VideoCapture(url)
+        self.frame, self.ok = None, self.cap.isOpened()
+        self.lock = threading.Lock()
+        self.running = True
+        self.thread = threading.Thread(target=self._run, daemon=True)
+        self.thread.start()
+
+    def _run(self):
+        while self.running:
+            ok, frame = self.cap.read()
+            if not ok:
+                self.running = False
+            with self.lock:
+                self.ok, self.frame = ok, frame
+
+    def isOpened(self):
+        return self.ok
+
+    def read(self):
+        import time
+        for _ in range(200):          # wait up to 2 s for the first frame
+            with self.lock:
+                if self.frame is not None or not self.ok:
+                    return self.ok, None if self.frame is None else self.frame.copy()
+            time.sleep(0.01)
+        return False, None
+
+    def get(self, prop):
+        return self.cap.get(prop)
+
+    def set(self, prop, value):
+        return False                  # set exposure/white balance in the phone app
+
+    def release(self):
+        self.running = False          # stop the reader before freeing the capture,
+        self.thread.join(timeout=2)   # or a read in progress crashes OpenCV
+        self.cap.release()
+
+
+def open_camera(spec):
+    """spec "0", "1" ... = /dev/videoN (USB webcam, DroidCam);
+    anything else = stream URL, e.g. http://192.168.1.5:8080/video (IP Webcam app)."""
+    if str(spec).isdigit():
+        cap = cv2.VideoCapture(int(spec), cv2.CAP_V4L2)
+        cap.set(cv2.CAP_PROP_FRAME_WIDTH, 640)
+        cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 480)
+    else:
+        cap = LatestFrameStream(spec)
+    if not cap.isOpened():
+        raise SystemExit(f"Cannot open camera {spec}")
+    return cap
+
+
 class CameraControls:
     """Switches exposure and white balance between automatic and manual."""
 
     def __init__(self, cap):
         self.cap = cap
+        self.remote = isinstance(cap, LatestFrameStream)
         self.auto_exp = self.auto_wb = True
         self.set_auto_exposure(True)
         self.set_auto_wb(True)
 
     def _set(self, prop, value, name):
+        if self.remote:
+            return False              # phone stream: lock exposure/WB in the app
         self.cap.set(prop, value)
         ok = self.cap.get(prop) == value
         if not ok:
@@ -106,14 +168,11 @@ def set_sliders(values):
 
 def main():
     ap = argparse.ArgumentParser(description="Live HSV threshold tuner")
-    ap.add_argument("--camera", type=int, default=0, help="N in /dev/videoN")
+    ap.add_argument("--camera", default="0",
+                    help="N for /dev/videoN, or a phone stream URL")
     args = ap.parse_args()
 
-    cap = cv2.VideoCapture(args.camera, cv2.CAP_V4L2)
-    if not cap.isOpened():
-        raise SystemExit(f"Cannot open /dev/video{args.camera}")
-    cap.set(cv2.CAP_PROP_FRAME_WIDTH, 640)
-    cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 480)
+    cap = open_camera(args.camera)
     controls = CameraControls(cap)
 
     ranges = json.loads(CONFIG.read_text()) if CONFIG.exists() else {}

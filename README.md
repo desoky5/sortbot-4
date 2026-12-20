@@ -76,3 +76,10 @@ python3 hsv_tuner.py            # lock exposure/WB (e, w), save ranges with r, g
 python3 detector.py --dry-run   # test without the arm
 python3 detector.py --port /dev/ttyUSB0
 ```
+
+### No webcam? Use a phone
+- **IP Webcam** (Android) or a similar app: start the server, then pass the stream URL,
+  e.g. `--camera http://192.168.1.5:8080/video`. Laptop and phone must be on the same Wi-Fi.
+  Lock exposure and white balance in the app (the tuner's `e`/`w` keys only work on USB cameras).
+- **DroidCam**: the phone appears as `/dev/videoN`, so use `--camera N`.
+- Mount the phone rigidly above the pick spot and keep it on the charger.

@@ -4,6 +4,7 @@
 Usage:
   python3 detector.py --dry-run              # no ESP32: fakes the arm's replies
   python3 detector.py --port /dev/ttyUSB0    # real ESP32
+  add --camera http://PHONE_IP:8080/video     # phone as camera (IP Webcam app)
 
 Needs hsv_ranges.json from hsv_tuner.py. Protocol: ../PROTOCOL.md
 
@@ -22,7 +23,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from hsv_tuner import hsv_mask
+from hsv_tuner import hsv_mask, open_camera
 
 HERE = Path(__file__).parent
 RANGES_FILE = HERE / "hsv_ranges.json"
@@ -146,7 +147,8 @@ def draw(view, roi, fractions, guess, state, sent):
 
 def main():
     ap = argparse.ArgumentParser(description="SortBot colour detector")
-    ap.add_argument("--camera", type=int, default=0, help="N in /dev/videoN")
+    ap.add_argument("--camera", default="0",
+                    help="N for /dev/videoN, or a phone stream URL")
     ap.add_argument("--port", help="ESP32 serial port, e.g. /dev/ttyUSB0")
     ap.add_argument("--dry-run", action="store_true", help="no ESP32, fake its replies")
     args = ap.parse_args()
@@ -156,11 +158,7 @@ def main():
         raise SystemExit(f"{RANGES_FILE.name} missing: run hsv_tuner.py and save r, g, b")
     ranges = json.loads(RANGES_FILE.read_text())
 
-    cap = cv2.VideoCapture(args.camera, cv2.CAP_V4L2)
-    if not cap.isOpened():
-        raise SystemExit(f"Cannot open /dev/video{args.camera}")
-    cap.set(cv2.CAP_PROP_FRAME_WIDTH, 640)
-    cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 480)
+    cap = open_camera(args.camera)
     ok, frame = cap.read()
     if not ok:
         raise SystemExit("Camera gives no frames")
@@ -204,7 +202,8 @@ def main():
             #   WAIT_DONE:  when reply == "DONE": go WAIT_READY
             #   any state:  if reply starts with "ERR": print it
             # Why clear history on READY: frames from before/while the arm moved
-            # must not vote for the next box.
+            # must not vote for the next box. With a phone stream (Wi-Fi delay),
+            # also ignore votes for ~0.5 s after READY: use time.time().
             # ------------------------------------------------------------------
 
             view = frame.copy()
