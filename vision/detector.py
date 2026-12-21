@@ -79,7 +79,10 @@ def frame_guess(fractions):
     Rule: the colour with the largest fraction wins, but only if that fraction
     is at least MIN_FRACTION. Otherwise return None (empty spot, or the arm).
     """
-    return None  # replace this line
+    if not fractions:
+        return None
+    name = max(fractions, key=fractions.get)
+    return name if fractions[name] >= MIN_FRACTION else None
 
 
 def vote(history):
@@ -89,7 +92,10 @@ def vote(history):
     its entries are that same colour. Otherwise return None.
     Hint: collections.Counter(history).most_common(1)
     """
-    return None  # replace this line
+    if len(history) < history.maxlen:
+        return None
+    name, count = Counter(history).most_common(1)[0]
+    return name if name is not None and count >= VOTE_NEEDED else None
 
 
 # --------------------------------------------------------------------------
