@@ -6,7 +6,8 @@ Usage:
   python3 detector.py --port /dev/ttyUSB0    # real ESP32
   add --camera http://PHONE_IP:8080/video     # phone as camera (IP Webcam app)
 
-Needs hsv_ranges.json from hsv_tuner.py. Protocol: ../PROTOCOL.md
+Colour ranges come from hsv_ranges.json (hsv_tuner.py). Until that is tuned in the
+demo room, generic DEFAULT_RANGES are used. Protocol: ../PROTOCOL.md
 
 Keys (click the image window first):
   arrow keys / drag   move the region of interest (ROI) over the pick spot
@@ -31,6 +32,15 @@ ROI_FILE = HERE / "roi.json"
 WIN = "SortBot detector"
 COMMANDS = {"red": "R", "green": "G", "blue": "B"}
 DRAW = {"red": (0, 0, 255), "green": (0, 200, 0), "blue": (255, 0, 0)}
+
+# Generic starting ranges [h_min, h_max, s_min, s_max, v_min, v_max] (OpenCV H is 0-179).
+# Good enough for development; the final step is tuning hsv_ranges.json under the
+# demo room's lighting, which overrides these per colour.
+DEFAULT_RANGES = {
+    "red":   [170, 10, 100, 255, 70, 255],   # h_min > h_max: wraps through 0
+    "green": [40, 85, 80, 255, 50, 255],
+    "blue":  [95, 130, 100, 255, 50, 255],
+}
 
 # Decision parameters: tune these on the real setup.
 MIN_FRACTION = 0.30   # a colour must cover at least this share of the ROI
@@ -154,9 +164,12 @@ def main():
     args = ap.parse_args()
     if not (args.port or args.dry_run):
         raise SystemExit("Give --port /dev/ttyUSBx or --dry-run")
-    if not RANGES_FILE.exists():
-        raise SystemExit(f"{RANGES_FILE.name} missing: run hsv_tuner.py and save r, g, b")
-    ranges = json.loads(RANGES_FILE.read_text())
+    tuned = json.loads(RANGES_FILE.read_text()) if RANGES_FILE.exists() else {}
+    ranges = {**DEFAULT_RANGES, **tuned}
+    untuned = [c for c in DEFAULT_RANGES if c not in tuned]
+    if untuned:
+        print(f"Using DEFAULT ranges for {', '.join(untuned)}: tune them with hsv_tuner.py "
+              "in the demo room before the demo")
 
     cap = open_camera(args.camera)
     ok, frame = cap.read()

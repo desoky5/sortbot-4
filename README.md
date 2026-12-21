@@ -72,10 +72,14 @@ firmware/            ESP32 sketch (coming)
 ```bash
 pip install opencv-python pyserial numpy
 cd vision
-python3 hsv_tuner.py            # lock exposure/WB (e, w), save ranges with r, g, b
-python3 detector.py --dry-run   # test without the arm
+python3 detector.py --dry-run   # test without the arm (generic default colour ranges)
 python3 detector.py --port /dev/ttyUSB0
 ```
+
+**Colour tuning is the last step.** Do it in the demo room, with the final camera mount,
+lighting and boxes: `python3 hsv_tuner.py`, lock exposure/WB (`e`, `w`), save `r`, `g`, `b`.
+The saved `hsv_ranges.json` overrides the defaults in `detector.py` per colour. Re-check
+`MIN_FRACTION` and the vote settings at the same time.
 
 ### No webcam? Use a phone
 - **IP Webcam** (Android) or a similar app: start the server, then pass the stream URL,
