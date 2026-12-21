@@ -1,13 +1,13 @@
-# SortBot serial protocol (laptop <-> ESP32)
+# SortBot serial protocol (laptop <-> Arduino)
 
-Owners: laptop side / vision = Omar, ESP32 side / arm = teammate.
+Owners: laptop side / vision = Omar, Arduino side / arm = teammate.
 Both sides must follow this file. Change it only together.
 
 ## Link
 - USB serial, **115200 baud**, 8N1.
 - Every message is one ASCII line ending in `\n`. Ignore `\r`. Upper case.
 
-## Laptop -> ESP32
+## Laptop -> Arduino
 | Message | Meaning |
 |---|---|
 | `R` | Box at pick spot is red: pick it and drop it at the red place |
@@ -15,7 +15,7 @@ Both sides must follow this file. Change it only together.
 | `B` | Blue |
 | `H` | Go to home pose (optional, used for tests) |
 
-## ESP32 -> laptop
+## Arduino -> laptop
 | Message | When |
 |---|---|
 | `READY` | Once after boot, after the arm reaches home. Also sent after every `DONE`. |
@@ -23,23 +23,23 @@ Both sides must follow this file. Change it only together.
 | `DONE` | Arm is back at home and the camera view of the pick spot is clear. |
 | `ERR <text>` | Unknown command, or command received while busy (it is ignored). |
 
-Any other line the ESP32 prints (debug) must start with `#`; the laptop ignores those.
+Any other line the Arduino prints (debug) must start with `#`; the laptop ignores those.
 
 ## Rules
 1. The laptop sends a colour **only after `READY`**, and sends **one** command per box.
-2. The ESP32 ignores (and answers `ERR busy`) any colour received while moving.
-3. Opening the port resets the ESP32 (DTR). The laptop waits for `READY`, not a fixed delay.
+2. The Arduino ignores (and answers `ERR busy`) any colour received while moving.
+3. Opening the port resets the Arduino (DTR). The laptop waits for `READY`, not a fixed delay.
 4. The arm must be out of the camera's pick-spot view whenever it is at home.
 
 ## Example
 ```
-ESP32: READY
+Arduino: READY
 PC:    G
-ESP32: BUSY
-ESP32: DONE
-ESP32: READY
+Arduino: BUSY
+Arduino: DONE
+Arduino: READY
 ```
 
 ## Testing alone
-- Vision side: run the detector with `--dry-run` (no ESP32: it prints the command and fakes BUSY/DONE/READY).
+- Vision side: run the detector with `--dry-run` (no Arduino: it prints the command and fakes BUSY/DONE/READY).
 - Arm side: open the Arduino serial monitor at 115200, "Newline" line ending, type `R`, `G`, `B`.

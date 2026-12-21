@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""SortBot colour detector: reads the box colour at the pick spot and sends it to the ESP32.
+"""SortBot colour detector: reads the box colour at the pick spot and sends it to the Arduino.
 
 Usage:
-  python3 detector.py --dry-run              # no ESP32: fakes the arm's replies
-  python3 detector.py --port /dev/ttyUSB0    # real ESP32
+  python3 detector.py --dry-run              # no Arduino: fakes the arm's replies
+  python3 detector.py --port /dev/ttyACM0    # real Arduino
   add --camera http://PHONE_IP:8080/video     # phone as camera (IP Webcam app)
 
 Colour ranges come from hsv_ranges.json (hsv_tuner.py). Until that is tuned in the
@@ -99,20 +99,20 @@ class SerialLink:
         self.ser.write((line + "\n").encode())
 
     def read_line(self):
-        """Return one complete line from the ESP32 (without newline), or None."""
+        """Return one complete line from the Arduino (without newline), or None."""
         self.buf += self.ser.read(256)
         if b"\n" not in self.buf:
             return None
         line, self.buf = self.buf.split(b"\n", 1)
         line = line.decode(errors="replace").strip()
-        if line.startswith("#"):          # ESP32 debug output
-            print(f"  esp32 {line}")
+        if line.startswith("#"):          # Arduino debug output
+            print(f"  uno {line}")
             return self.read_line()
         return line or self.read_line()
 
 
 class FakeLink:
-    """Pretends to be the ESP32: READY at start, then BUSY, DONE, READY per command."""
+    """Pretends to be the Arduino: READY at start, then BUSY, DONE, READY per command."""
 
     def __init__(self, move_time=3.0):
         self.queue = deque([(time.time() + 1.0, "READY")])
@@ -159,11 +159,11 @@ def main():
     ap = argparse.ArgumentParser(description="SortBot colour detector")
     ap.add_argument("--camera", default="0",
                     help="N for /dev/videoN, or a phone stream URL")
-    ap.add_argument("--port", help="ESP32 serial port, e.g. /dev/ttyUSB0")
-    ap.add_argument("--dry-run", action="store_true", help="no ESP32, fake its replies")
+    ap.add_argument("--port", help="Arduino serial port, e.g. /dev/ttyACM0")
+    ap.add_argument("--dry-run", action="store_true", help="no Arduino, fake its replies")
     args = ap.parse_args()
     if not (args.port or args.dry_run):
-        raise SystemExit("Give --port /dev/ttyUSBx or --dry-run")
+        raise SystemExit("Give --port /dev/ttyACM0 or --dry-run")
     tuned = json.loads(RANGES_FILE.read_text()) if RANGES_FILE.exists() else {}
     ranges = {**DEFAULT_RANGES, **tuned}
     untuned = [c for c in DEFAULT_RANGES if c not in tuned]
@@ -205,7 +205,7 @@ def main():
 
             reply = link.read_line()
             if reply:
-                print(f"  esp32 -> {reply}")
+                print(f"  uno -> {reply}")
 
             # ------------------------------------------------------------------
             # TODO 3: the protocol state machine (see ../PROTOCOL.md)

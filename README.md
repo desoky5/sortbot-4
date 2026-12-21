@@ -1,12 +1,12 @@
 # SortBot-4: Vision-Guided Colour-Sorting Robot Arm
 
 Course project for **Introduction to Mechatronics**, Department of Mechatronics and Robotics Engineering, E-JUST.
-Team: Omar Desoky (vision and laptop side), Ahmed AlaaAldin (ESP32 firmware and arm motion).
+Team: Omar Desoky (vision and laptop side), Ahmed AlaaAldin (Arduino firmware and arm motion).
 
 ## Project brief
 A desktop 4-DOF servo arm (base yaw, shoulder, elbow, wrist pitch) plus a gripper sorts small coloured boxes.
 A USB webcam above the work area looks at a fixed pick spot. The laptop reads the colour of the box there
-(red, green or blue) and sends it over USB serial to an ESP32. The ESP32 picks the box up, drops it at that
+(red, green or blue) and sends it over USB serial to an Arduino. The Arduino picks the box up, drops it at that
 colour's place, and returns home. Then the next box can be placed.
 
 **Mechanical model:** the arm is 3D-printed from
@@ -21,51 +21,51 @@ flowchart LR
     subgraph PC[Laptop · Python + OpenCV]
         T[hsv_tuner.py<br/>colour calibration] -.->|hsv_ranges.json| D[detector.py<br/>HSV threshold · ROI · frame vote]
     end
-    PC <-->|USB serial 115200<br/>R/G/B ↔ READY/BUSY/DONE| ESP[ESP32 DevKit<br/>command parser · pose sequencer<br/>smooth servo moves]
-    ESP -->|PWM 50 Hz, GPIO| SERVOS[5 servos<br/>base · shoulder · elbow · wrist · gripper]
+    PC <-->|USB serial 115200<br/>R/G/B ↔ READY/BUSY/DONE| UNO[Arduino Uno<br/>command parser · pose sequencer<br/>smooth servo moves]
+    UNO -->|PWM 50 Hz, Servo library| SERVOS[5 servos<br/>base · shoulder · elbow · wrist · gripper]
     PSU[6 V / 5 A supply] -->|servo power| SERVOS
-    PSU -. common GND .- ESP
+    PSU -. common GND .- UNO
 ```
 
 | Layer | Runs on | Does |
 |---|---|---|
 | Perception | Laptop | Thresholds the pick-spot region in HSV. Each frame gives a guess, and a colour is accepted only when 12 of the last 15 frames agree |
 | Communication | USB serial | One-line text commands, with a handshake so each box is sent exactly once |
-| Motion | ESP32 | Runs the taught pick → drop → home sequence for the received colour, moving the servos gradually instead of in one jump |
-| Power | 6 V supply | Powers the servos directly (never from the ESP32), with a shared ground |
+| Motion | Arduino | Runs the taught pick → drop → home sequence for the received colour, moving the servos gradually instead of in one jump |
+| Power | 6 V supply | Powers the servos directly (never from the Uno 5V pin), with a shared ground |
 
-## Communication contract (laptop ↔ ESP32)
+## Communication contract (laptop ↔ Arduino)
 Full specification: [PROTOCOL.md](PROTOCOL.md). Both sides must follow it and change it only together.
 
 - USB serial, **115200 baud, 8N1**. One ASCII line per message, ending in `\n`.
 
 | Direction | Message | Meaning |
 |---|---|---|
-| Laptop → ESP32 | `R` / `G` / `B` | Box at the pick spot is red / green / blue: sort it |
-| Laptop → ESP32 | `H` | Go to home pose (tests) |
-| ESP32 → laptop | `READY` | At home, pick spot clear, ready for the next box (sent after boot and after every `DONE`) |
-| ESP32 → laptop | `BUSY` | Command accepted, arm moving |
-| ESP32 → laptop | `DONE` | Sequence finished, arm back home |
-| ESP32 → laptop | `ERR <text>` | Unknown command, or command received while busy (ignored) |
-| ESP32 → laptop | `# ...` | Debug text: the laptop ignores it |
+| Laptop → Arduino | `R` / `G` / `B` | Box at the pick spot is red / green / blue: sort it |
+| Laptop → Arduino | `H` | Go to home pose (tests) |
+| Arduino → laptop | `READY` | At home, pick spot clear, ready for the next box (sent after boot and after every `DONE`) |
+| Arduino → laptop | `BUSY` | Command accepted, arm moving |
+| Arduino → laptop | `DONE` | Sequence finished, arm back home |
+| Arduino → laptop | `ERR <text>` | Unknown command, or command received while busy (ignored) |
+| Arduino → laptop | `# ...` | Debug text: the laptop ignores it |
 
 ```
-ESP32: READY
+Arduino: READY
 PC:    G
-ESP32: BUSY
-ESP32: DONE
-ESP32: READY
+Arduino: BUSY
+Arduino: DONE
+Arduino: READY
 ```
 
-Rules: the laptop sends a colour only after `READY`, one per box. Opening the port resets the ESP32, so the
+Rules: the laptop sends a colour only after `READY`, one per box. Opening the port resets the Arduino, so the
 laptop waits for `READY` instead of a fixed delay.
 
 ## Repository layout
 ```
-PROTOCOL.md          laptop ↔ ESP32 contract
+PROTOCOL.md          laptop ↔ Arduino contract
 vision/hsv_tuner.py  live HSV range calibration, saves hsv_ranges.json
-vision/detector.py   colour detection + serial link (--dry-run fakes the ESP32)
-firmware/            ESP32 sketch (coming)
+vision/detector.py   colour detection + serial link (--dry-run fakes the Arduino)
+firmware/            Arduino Uno sketch (coming)
 ```
 
 ## Quick start (laptop)
@@ -73,7 +73,7 @@ firmware/            ESP32 sketch (coming)
 pip install opencv-python pyserial numpy
 cd vision
 python3 detector.py --dry-run   # test without the arm (generic default colour ranges)
-python3 detector.py --port /dev/ttyUSB0
+python3 detector.py --port /dev/ttyACM0
 ```
 
 **Colour tuning is the last step.** Do it in the demo room, with the final camera mount,
