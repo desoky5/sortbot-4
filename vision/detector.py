@@ -61,7 +61,13 @@ def colour_fractions(roi_bgr, ranges):
       - the share of white pixels = (number of 255s) / (number of pixels)
       - optional: cv2.medianBlur(mask, 5) removes salt-and-pepper noise first
     """
-    return {name: 0.0 for name in ranges}  # replace this line
+    hsv = cv2.cvtColor(roi_bgr, cv2.COLOR_BGR2HSV)
+    total = hsv.shape[0] * hsv.shape[1]
+    fractions = {}
+    for name, rng in ranges.items():
+        mask = cv2.medianBlur(hsv_mask(hsv, *rng), 5)
+        fractions[name] = cv2.countNonZero(mask) / total
+    return fractions
 
 
 # --------------------------------------------------------------------------
