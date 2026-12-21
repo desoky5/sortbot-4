@@ -46,6 +46,7 @@ DEFAULT_RANGES = {
 MIN_FRACTION = 0.30   # a colour must cover at least this share of the ROI
 VOTE_FRAMES = 15      # look at the last N frames ...
 VOTE_NEEDED = 12      # ... and need this many to agree
+SETTLE_TIME = 0.5     # s after READY before voting (phone stream lags the real scene)
 
 
 # --------------------------------------------------------------------------
@@ -201,6 +202,7 @@ def main():
     history = deque(maxlen=VOTE_FRAMES)
     state = "WAIT_READY"   # WAIT_READY -> DETECTING -> WAIT_DONE -> WAIT_READY ...
     sent = None
+    settle_until = 0.0     # ignore votes until this time (stream delay after READY)
     print(__doc__)
 
     try:
@@ -213,7 +215,8 @@ def main():
             x, y, s = roi["x"], roi["y"], roi["size"]
             fractions = colour_fractions(frame[y:y + s, x:x + s], ranges)
             guess = frame_guess(fractions)
-            history.append(guess)
+            if time.time() >= settle_until:   # lagged frames after READY must not vote
+                history.append(guess)
 
             reply = link.read_line()
             if reply:
@@ -230,6 +233,23 @@ def main():
             # must not vote for the next box. With a phone stream (Wi-Fi delay),
             # also ignore votes for ~0.5 s after READY: use time.time().
             # ------------------------------------------------------------------
+            if reply == "READY":
+                # From any state: a READY also covers a missed DONE or an Arduino reset.
+                history.clear()
+                settle_until = time.time() + SETTLE_TIME
+                state = "DETECTING"
+            elif reply == "DONE" and state == "WAIT_DONE":
+                state = "WAIT_READY"
+            elif reply and reply.startswith("ERR"):
+                print(f"  Arduino error: {reply}")
+
+            if state == "DETECTING" and time.time() >= settle_until:
+                colour = vote(history)
+                if colour:
+                    link.send(COMMANDS[colour])
+                    sent = colour
+                    print(f"  sent {COMMANDS[colour]} ({colour})")
+                    state = "WAIT_DONE"
 
             view = frame.copy()
             draw(view, roi, fractions, guess, state, sent)
