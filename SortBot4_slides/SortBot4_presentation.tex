@@ -1,0 +1,356 @@
+% SortBot-4 brief presentation -- MTE411 Introduction to Mechatronics, E-JUST
+% Compile with: pdflatex SortBot4_presentation.tex  (needs ejust_logo.png beside it)
+\documentclass[aspectratio=169,11pt]{beamer}
+\usetheme[progressbar=frametitle,numbering=fraction]{metropolis}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage[hyperlink]{qrcode}
+\newcommand{\simurl}{https://claude.ai/artifact/U7wp73Rh7PbC3izRntC1wV}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,calc,fit,backgrounds}
+
+% ---------- colours (E-JUST red + dark ink) ----------
+\definecolor{ejred}{HTML}{C8102E}
+\definecolor{ink}{HTML}{1E2328}
+\definecolor{soft}{HTML}{F3F4F6}
+\definecolor{mut}{HTML}{6B7280}
+\definecolor{boxR}{HTML}{E23B3B}
+\definecolor{boxG}{HTML}{2FAE5A}
+\definecolor{boxB}{HTML}{2F6FE0}
+\setbeamercolor{frametitle}{bg=ink,fg=white}
+\setbeamercolor{progress bar}{fg=ejred,bg=ink!20}
+\setbeamercolor{title separator}{fg=ejred}
+\setbeamercolor{alerted text}{fg=ejred}
+\setbeamercolor{normal text}{fg=ink,bg=white}
+\setbeamercolor{block title}{bg=soft,fg=ink}
+\setbeamercolor{block body}{bg=soft!60}
+
+\tikzset{
+  blk/.style={draw=ink!70,fill=soft,rounded corners=3pt,align=center,font=\small,inner sep=5pt,minimum height=9mm},
+  hot/.style={blk,draw=ejred,fill=ejred!8},
+  arr/.style={-{Stealth[length=2.2mm]},thick,ink!80},
+  lbl/.style={font=\scriptsize,text=mut,align=center}
+}
+
+\title{SortBot-4}
+\subtitle{A Vision-Guided Colour-Sorting Robot Arm}
+\author{Omar Desoky \quad Ahmed AlaaAldin}
+\institute{MTE411: Introduction to Mechatronics \\ Department of Mechatronics and Robotics Engineering \\
+Supervised by Dr.\ Mohamed Adel and Eng.\ Steven Ayman}
+\date{December 2026}
+\titlegraphic{\hfill\includegraphics[height=1.2cm]{ejust_logo.png}}
+
+\begin{document}
+
+\maketitle
+
+% ---------------------------------------------------------------
+\begin{frame}{The problem and our solution}
+\begin{columns}[T,onlytextwidth]
+\column{0.52\textwidth}
+\small
+\textbf{Sorting by a visible property} is everywhere in automation: production lines separate parts by colour, and warehouses route parcels to lanes. By hand it is slow, repetitive and error-prone.
+
+\smallskip
+\textbf{SortBot-4} is a desktop sorting cell that does it automatically:
+\begin{itemize}
+  \item a camera watches a fixed pick spot
+  \item Python + OpenCV recognises the box colour
+  \item one letter goes over USB serial to an Arduino Uno
+  \item a 3D-printed arm places the box at its colour's place and reports ready
+\end{itemize}
+\column{0.44\textwidth}
+\centering
+\begin{tikzpicture}[node distance=4mm]
+  \node[blk,minimum width=40mm] (c) {Camera sees the box};
+  \node[blk,minimum width=40mm,below=of c] (m) {Colour recognised\\ \scriptsize HSV + 12-of-15 vote};
+  \node[hot,minimum width=40mm,below=of m] (s) {Laptop sends \texttt{R}/\texttt{G}/\texttt{B}};
+  \node[blk,minimum width=40mm,below=of s] (a) {Arm places the box,\\ replies \texttt{DONE}};
+  \draw[arr] (c)--(m); \draw[arr] (m)--(s); \draw[arr] (s)--(a);
+  \draw[arr] (a.east) -- ++(6mm,0) |- (c.east);
+\end{tikzpicture}
+\end{columns}
+\end{frame}
+
+% ---------------------------------------------------------------
+\begin{frame}{System architecture: four layers, clear interfaces}
+\centering
+\begin{tikzpicture}[node distance=6mm and 10mm]
+  \node[blk,minimum width=26mm] (cam) {\textbf{Camera}\\ \scriptsize overhead, pick spot};
+  \node[hot,right=12mm of cam,minimum width=42mm,minimum height=24mm] (lap) {\textbf{Laptop} (Python + OpenCV)\\[2pt]
+     \scriptsize \texttt{detector.py}: HSV threshold, ROI\\ \scriptsize 12-of-15 frame vote\\[2pt]
+     \scriptsize \texttt{hsv\_tuner.py}: colour calibration};
+  \node[blk,right=27mm of lap,minimum width=30mm,minimum height=24mm] (ard) {\textbf{Arduino Uno}\\[2pt] \scriptsize command parser\\ \scriptsize pose sequencer\\ \scriptsize smooth moves};
+  \node[blk,below=9mm of ard,minimum width=30mm] (srv) {\textbf{5 servos}\\ \scriptsize base, shoulder, elbow,\\ \scriptsize wrist, gripper};
+  \node[blk,left=20mm of srv,minimum width=30mm] (pwr) {\textbf{6 V / 5 A supply}};
+  \draw[arr] (cam) -- node[lbl,above]{video} (lap);
+  \draw[arr,ejred] ([yshift=3mm]lap.east) -- node[lbl,above]{\texttt{R / G / B}} ([yshift=3mm]ard.west);
+  \draw[arr] ([yshift=-3mm]ard.west) -- node[lbl,below,align=center]{\texttt{READY}\\\texttt{BUSY}\\\texttt{DONE}} ([yshift=-3mm]lap.east);
+  \draw[arr] (ard) -- node[lbl,right]{PWM 50 Hz} (srv);
+  \draw[arr] (pwr) -- node[lbl,above]{power} (srv);
+  \draw[thick,dashed,mut] (pwr.west) -- ++(-6mm,0) node[lbl,left]{common\\GND};
+  \node[lbl,below=1mm of lap] {USB serial, 115\,200 baud};
+\end{tikzpicture}
+
+\vspace{1mm}
+\small Each layer (perception, communication, motion, power) can be swapped, e.g.\ an industrial camera or a PLC, without changing the others.
+\end{frame}
+
+% ---------------------------------------------------------------
+\begin{frame}{Perception: deciding the colour reliably}
+\centering
+\begin{tikzpicture}[node distance=4mm]
+  \node[blk,minimum width=22mm] (f) {Frame\\ \scriptsize from camera};
+  \node[blk,right=of f,minimum width=22mm] (r) {Crop ROI\\ \scriptsize pick spot};
+  \node[blk,right=of r,minimum width=22mm] (h) {BGR $\rightarrow$ HSV\\ \scriptsize threshold per colour};
+  \node[blk,right=of h,minimum width=24mm] (c) {Coverage\\ \scriptsize best colour $\geq 30\%$};
+  \node[hot,right=of c,minimum width=24mm] (v) {Vote\\ \scriptsize $\geq 12$ of last 15};
+  \foreach \a/\b in {f/r,r/h,h/c,c/v} \draw[arr] (\a)--(\b);
+\end{tikzpicture}
+
+\vspace{6mm}
+\begin{columns}[T,onlytextwidth]
+\column{0.32\textwidth}
+\begin{block}{Why HSV}
+Hue stays nearly constant when the light gets brighter or dimmer; RGB values do not.
+\end{block}
+\column{0.32\textwidth}
+\begin{block}{Why a vote}
+A hand, a shadow or the arm passing through the view cannot trigger a wrong sort.
+\end{block}
+\column{0.32\textwidth}
+\begin{block}{Why calibrate on site}
+HSV ranges are tuned with \texttt{hsv\_tuner.py} under the real lighting and saved to \texttt{hsv\_ranges.json}.
+\end{block}
+\end{columns}
+\end{frame}
+
+% ---------------------------------------------------------------
+\begin{frame}{Communication: a PLC-style handshake}
+\begin{columns}[c,onlytextwidth]
+\column{0.57\textwidth}
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}lll@{}}
+\toprule
+From & Message & Meaning \\
+\midrule
+Laptop & \texttt{R}/\texttt{G}/\texttt{B} & sort a red/green/blue box \\
+Laptop & \texttt{H} & go home (testing) \\
+Arduino & \texttt{READY} & at home, pick spot clear \\
+Arduino & \texttt{BUSY} & command accepted, moving \\
+Arduino & \texttt{DONE} & sequence finished \\
+Arduino & \texttt{ERR} \textit{text} & unknown or while busy \\
+\bottomrule
+\end{tabular}
+
+\medskip
+\footnotesize One ASCII line per message. Lines starting with \texttt{\#} are debug and ignored.
+\column{0.39\textwidth}
+\centering
+\begin{tikzpicture}[font=\small,yscale=0.85]
+  \draw[thick] (0,0) node[above]{\textbf{Laptop}} -- (0,-4.6);
+  \draw[thick] (3.4,0) node[above]{\textbf{Arduino}} -- (3.4,-4.6);
+  \draw[arr] (3.4,-0.5) -- node[above,font=\scriptsize]{\texttt{READY}} (0,-0.5);
+  \draw[arr,ejred] (0,-1.3) -- node[above,font=\scriptsize]{\texttt{G}} (3.4,-1.3);
+  \draw[arr] (3.4,-2.0) -- node[above,font=\scriptsize]{\texttt{BUSY}} (0,-2.0);
+  \node[lbl] at (3.4,-2.75) [right] {moving};
+  \draw[arr] (3.4,-3.5) -- node[above,font=\scriptsize]{\texttt{DONE}} (0,-3.5);
+  \draw[arr] (3.4,-4.2) -- node[above,font=\scriptsize]{\texttt{READY}} (0,-4.2);
+\end{tikzpicture}
+
+\scriptsize After \texttt{READY}, old votes are cleared and 0.5\,s of frames ignored, so the moving arm cannot vote for the next box.
+\end{columns}
+\end{frame}
+
+% ---------------------------------------------------------------
+\begin{frame}{Motion and mechanical design}
+\begin{columns}[T,onlytextwidth]
+\column{0.48\textwidth}
+\textbf{Arm}: 4-DOF articulated (RRRR) + servo gripper, 3D-printed in PLA from the open MakerWorld design \emph{Robotic Arm with Servo (Arduino)}.
+\begin{itemize}
+  \item base yaw, then shoulder, elbow and wrist pitch with parallel axes
+  \item every joint driven directly by an MG995 metal-gear servo
+\end{itemize}
+
+\textbf{Power}: servos on a separate 6\,V\,/\,5\,A supply, never the Uno's 5\,V pin; grounds tied for a common PWM reference.
+\column{0.48\textwidth}
+\textbf{Taught poses, not IK on the Uno.} Poses are recorded once by jogging the arm, giving repeatable motion.
+
+\medskip
+\centering
+\begin{tikzpicture}[node distance=2.2mm,every node/.style={blk,minimum width=50mm,minimum height=6mm,font=\footnotesize}]
+  \node (p1) {1. Gripper open at the pick spot};
+  \node[below=of p1] (p2) {2. Close gripper, lift};
+  \node[hot,below=of p2] (p3) {3. Move to the colour's drop pose};
+  \node[below=of p3] (p4) {4. Open gripper, return home};
+\end{tikzpicture}
+
+\raggedright\footnotesize Servos move in small steps to limit jerk on the printed links and current peaks on the supply.
+\end{columns}
+\end{frame}
+
+% ---------------------------------------------------------------
+\begin{frame}{Forward kinematics: taught poses}
+\begin{columns}[T,onlytextwidth]
+\column{0.42\textwidth}
+\centering
+\includegraphics[width=\linewidth,height=0.62\textheight,keepaspectratio]{fk_arm_3d.png}\\[-1mm]
+{\scriptsize Arm model at \texttt{PICK\_AT} \{140, 90, 90\} (Robotics Toolbox for MATLAB)}
+\column{0.56\textwidth}
+\centering
+\includegraphics[width=\linewidth,height=0.62\textheight,keepaspectratio]{fk_taught_poses.png}\\[-1mm]
+{\scriptsize Side view of every taught pose, base at 90°; star = grasp point}
+\end{columns}
+
+\vspace{2mm}
+\small Forward kinematics turns the servo angles of each taught pose into the grasp-point position, so we can check every pose on the computer before running it on the arm.
+\end{frame}
+
+% ---------------------------------------------------------------
+\begin{frame}{Forward kinematics: workspace}
+\centering
+\includegraphics[width=\textwidth,height=0.6\textheight,keepaspectratio]{fk_workspace.png}
+
+\vspace{-1mm}
+\footnotesize
+\begin{itemize}
+  \item Reachable grasp points under software joint limits, with grasp point and wrist above the table.
+  \item All taught poses lie inside the workspace, on one line ($y = 0$): the base stays fixed at 90° (assumption A2), and reach alone selects the red, green or blue place.
+\end{itemize}
+\end{frame}
+
+% ---------------------------------------------------------------
+\begin{frame}{Operating assumptions}
+\begin{columns}[T,onlytextwidth]
+\column{0.48\textwidth}
+\small
+\begin{block}{A1. The box is handed to the gripper}
+The box is passed by hand into the open gripper at the pick spot, so its position is known exactly at every cycle.
+
+\medskip
+\textbf{In a warehouse:} a conveyor with a stop station delivers each box to the same controlled position, so no hand is needed and the sorting logic is unchanged.
+\end{block}
+\column{0.48\textwidth}
+\small
+\begin{block}{A2. Sorting along the line of the arm}
+The three destinations lie in the arm's vertical plane at different reaches. The base does not rotate during sorting; only shoulder, elbow and wrist move.
+
+\medskip
+\centering
+\begin{tikzpicture}[scale=0.62]
+  \fill[ink!15] (-0.6,0) rectangle (8.8,-0.15);
+  \fill[ink] (-0.4,0) rectangle (0.4,0.6);
+  \draw[line width=3pt,ink!70,line cap=round] (0,0.6) -- (1.6,2.6) -- (4.3,2.0) -- (4.3,1.2);
+  \fill[ejred] (0,0.6) circle (1.6mm) (1.6,2.6) circle (1.6mm) (4.3,2.0) circle (1.6mm);
+  \foreach \x/\c/\l in {3.2/boxR/R,5.2/boxG/G,7.2/boxB/B}{
+    \draw[thick,\c] (\x-0.65,0.8) -- (\x-0.65,0) -- (\x+0.65,0) -- (\x+0.65,0.8);
+    \node[font=\scriptsize\bfseries,text=\c] at (\x,0.35) {\l};
+  }
+  \draw[{Stealth}-{Stealth},mut] (0,-0.5) -- node[below,font=\scriptsize]{reach sets the bin} (7.2,-0.5);
+\end{tikzpicture}
+\end{block}
+\end{columns}
+
+\vspace{1mm}
+\footnotesize\textcolor{mut}{The base yaw joint stays available for layouts with bins around the arm.}
+\end{frame}
+
+% ---------------------------------------------------------------
+\begin{frame}{From desk to production line}
+\centering
+\small
+\renewcommand{\arraystretch}{1.25}
+\begin{tabular}{@{}>{\raggedright\arraybackslash}p{0.3\textwidth}>{\raggedright\arraybackslash}p{0.62\textwidth}@{}}
+\toprule
+\textbf{SortBot-4} & \textbf{Industrial counterpart} \\
+\midrule
+Fixed pick spot (box handed in) & Conveyor stop station: each item arrives at the same position \\
+\texttt{READY/BUSY/DONE} handshake & PLC interlock: an item is handed over only when the robot is ready, so it is sorted exactly once \\
+Taught drop pose per colour & Chutes, totes or lanes; more classes by teaching more poses \\
+Calibration tool + saved HSV ranges & Commissioning of a vision system on every new site \\
+12-of-15 frame vote & Robust decision against hands, shadows and the moving arm \\
+\bottomrule
+\end{tabular}
+\end{frame}
+
+% ---------------------------------------------------------------
+\begin{frame}{Operation and on-site commissioning}
+\small
+\begin{columns}[T,onlytextwidth]
+\column{0.48\textwidth}
+\textbf{One cycle}
+\begin{enumerate}
+  \item Arduino sends \texttt{READY}
+  \item The box is handed into the gripper at the pick spot
+  \item Laptop detects the colour by vote and sends \texttt{R}, \texttt{G} or \texttt{B}
+  \item Arduino replies \texttt{BUSY}, places the box along the arm's line, then sends \texttt{DONE} and \texttt{READY}
+\end{enumerate}
+\textbf{Testing each side alone}: detector dry-run mode imitates the Arduino; firmware can be driven from the serial monitor.
+\column{0.48\textwidth}
+\textbf{Commissioning in the final environment}
+\begin{enumerate}
+  \item Place and save the ROI over the pick spot
+  \item Lock camera exposure and white balance
+  \item Tune and save each colour's HSV range
+  \item Check coverage threshold and vote settings with real boxes
+\end{enumerate}
+\footnotesize Tuning under the real light, not in the lab, keeps the thresholds valid where the cell works.
+\end{columns}
+\end{frame}
+
+% ---------------------------------------------------------------
+\begin{frame}{Conclusion}
+\begin{itemize}
+  \item SortBot-4 joins \alert{computer vision}, \alert{serial communication}, \alert{embedded servo control} and a \alert{3D-printed mechanism} in one sorting cell.
+  \item Layered architecture, PLC-style handshake, configurable destinations and on-site calibration make it a small but faithful model of industrial sorting stations.
+\end{itemize}
+
+\medskip
+\textbf{Next steps}
+\begin{itemize}
+  \item feed boxes with a small conveyor instead of by hand (removes A1)
+  \item use base rotation to place bins around the arm (removes A2)
+  \item add classes by teaching more drop poses
+\end{itemize}
+\end{frame}
+
+% ---------------------------------------------------------------
+\begin{frame}{Try it yourself: interactive simulator}
+\begin{columns}[c,onlytextwidth]
+\column{0.36\textwidth}
+\centering
+\qrcode[height=4.2cm]{\simurl}\\[2mm]
+\scriptsize\href{\simurl}{\texttt{claude.ai/artifact/U7wp73Rh7PbC3izRntC1wV}}
+\column{0.6\textwidth}
+Scan with your phone and run the sorting cell in your browser:
+\begin{itemize}
+  \item pick a box colour and watch the full cycle
+  \item see the simulated camera feed and its HSV mask
+  \item follow the serial messages between laptop and Arduino
+  \item raise the model error rate and watch the accuracy drop
+\end{itemize}
+\footnotesize\textcolor{mut}{The arm is built from the same 3D-printed parts as our robot.}
+\end{columns}
+\end{frame}
+
+% ---------------------------------------------------------------
+\begin{frame}[standout]
+Thank you\\[2mm]
+\normalsize Questions?\\[5mm]
+\colorbox{white}{\color{black}\qrcode[height=2.6cm]{\simurl}}\\[2mm]
+\footnotesize Scan to try the simulator
+\end{frame}
+
+\begin{frame}{References}
+\small
+\begin{enumerate}
+  \item[{[1]}] Robotic Arm with Servo (Arduino), MakerWorld, model 1134925. \\
+  \url{https://makerworld.com/en/models/1134925-robotic-arm-with-servo-arduino}
+  \item[{[2]}] OpenCV, Open Source Computer Vision Library. \url{https://opencv.org}
+\end{enumerate}
+\end{frame}
+
+\end{document}
