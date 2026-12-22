@@ -65,7 +65,7 @@ laptop waits for `READY` instead of a fixed delay.
 PROTOCOL.md          laptop ↔ Arduino contract
 vision/hsv_tuner.py  live HSV range calibration, saves hsv_ranges.json
 vision/detector.py   colour detection + serial link (--dry-run fakes the Arduino)
-firmware/            Arduino Uno sketch (coming)
+firmware/sortbot_arm/ Arduino Uno sketch: protocol, taught poses, smooth servo moves
 ```
 
 ## Quick start (laptop)

@@ -40,6 +40,16 @@ Arduino: DONE
 Arduino: READY
 ```
 
+## Teaching commands (serial monitor only)
+The laptop never sends these. They are for recording the poses in the firmware.
+
+| Message | Reply | Meaning |
+|---|---|---|
+| `J <joint> <angle>` | `# <joint>=<angle>` | Move one joint smoothly (0 base, 1 shoulder, 2 elbow, 3 wrist, 4 gripper) |
+| `P` | `# base b  arm {s, e, w}  gripper g (powered/off)` | Print the current angles, ready to paste into the sketch |
+| `C` | `# gripper closed, holding` | Close the gripper and keep holding (grip test) |
+| `O` | `# gripper open, off` | Open the gripper and switch it off |
+
 ## Testing alone
 - Vision side: run the detector with `--dry-run` (no Arduino: it prints the command and fakes BUSY/DONE/READY).
 - Arm side: open the Arduino serial monitor at 115200, "Newline" line ending, type `R`, `G`, `B`.
