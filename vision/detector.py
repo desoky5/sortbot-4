@@ -106,6 +106,11 @@ class SerialLink:
     def __init__(self, port, baud=115200):
         import serial  # pyserial
         self.ser = serial.Serial(port, baud, timeout=0)
+        # Reset the Uno on purpose (DTR low -> high) so it always starts at HOME and
+        # sends READY, even if the port was set not to reset on open (teach.py does that).
+        self.ser.dtr = False
+        time.sleep(0.1)
+        self.ser.dtr = True
         self.buf = b""
 
     def send(self, line):
