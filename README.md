@@ -62,10 +62,16 @@ laptop waits for `READY` instead of a fixed delay.
 
 ## Repository layout
 ```
-PROTOCOL.md          laptop ↔ Arduino contract
-vision/hsv_tuner.py  live HSV range calibration, saves hsv_ranges.json
-vision/detector.py   colour detection + serial link (--dry-run fakes the Arduino)
-firmware/sortbot_arm/ Arduino Uno sketch: protocol, taught poses, smooth servo moves
+PROTOCOL.md                    laptop ↔ Arduino contract
+vision/hsv_tuner.py            live HSV range calibration, saves hsv_ranges.json
+vision/detector.py             colour detection + serial link (--dry-run fakes the Arduino)
+firmware/sortbot_arm/          Arduino Uno sketch: protocol, taught poses, smooth servo moves
+firmware/sortbot_arm/teach.py  jog joints and print angles without resetting the Uno
+firmware/servo_test/           servo bring-up sketch + laptop sweep script
+kinematics/arm_fk.m            forward kinematics + workspace (MATLAB, Robotics Toolbox)
+kinematics/figures/            3-D arm plot, taught poses, workspace (PNG)
+report/                        project report (LaTeX source + PDF)
+SortBot4_slides/               presentation (Beamer source, figures + PDF)
 ```
 
 ## Quick start (laptop)
