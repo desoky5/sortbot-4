@@ -89,3 +89,9 @@ The saved `hsv_ranges.json` overrides the defaults in `detector.py` per colour. 
   `--camera http://PHONE_IP:4747/video`. Only one client at a time: close any browser tab
   showing the stream, and don't run the tuner and detector together.
 - Mount the phone rigidly above the pick spot and keep it on the charger.
+
+## Team roles
+| Member | Responsibility |
+|---|---|
+| **Ahmed AlaaAldin** | Mechanical fabrication and assembly of the arm, servo motors, and the electrical system (power supply and wiring) |
+| **Omar Desoky** | Vision (colour detection and serial link on the laptop) and the Arduino firmware |
