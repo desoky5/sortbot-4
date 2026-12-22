@@ -1,0 +1,206 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage[margin=2cm,top=1.6cm]{geometry}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{caption}
+\usepackage{enumitem}
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta,fit,backgrounds}
+\usepackage[hidelinks]{hyperref}
+\usepackage{xurl}
+
+\graphicspath{{figures/}}
+\captionsetup{font=small,labelfont=bf,skip=4pt}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{5pt}
+\setlist{itemsep=1pt,topsep=2pt}
+
+\begin{document}
+
+%% ------------------------------ Header ------------------------------
+\begin{center}
+\includegraphics[width=0.42\textwidth]{ejust_logo.png}\\[0.25cm]
+{\large Faculty of Engineering\\
+Department of Mechatronics and Robotics Engineering\\[0.1cm]
+\textbf{MTE411: Introduction to Mechatronics}\par}
+\vspace{0.25cm}
+\rule{\textwidth}{0.6pt}\\[0.15cm]
+{\Large\bfseries SortBot-4: A Vision-Guided Colour-Sorting Robot Arm\par}
+\vspace{0.05cm}
+\rule{\textwidth}{0.6pt}\\[0.15cm]
+\begin{tabular}{@{}ll@{}}
+\textbf{Team:} & Omar Desoky, Ahmed AlaaAldin\\
+\textbf{Under supervision of:} & Dr.\ Mohamed Adel and Eng.\ Steven Ayman\\
+\textbf{Date:} & December 2026
+\end{tabular}
+\end{center}
+
+%% ----------------------------- Introduction -----------------------------
+\section{Introduction}
+
+Sorting items by a visible property is one of the most common tasks in automation.
+Production lines separate parts by colour or type before packing or assembly, and
+warehouses route parcels and totes to different lanes according to a code or label.
+Done by hand, this work is slow, repetitive and error-prone.
+
+SortBot-4 is a desktop sorting cell that does this task automatically. A camera looks at a
+fixed \emph{pick spot}. A laptop running Python and OpenCV recognises the colour of the box
+placed there (red, green or blue) and sends a one-letter command over USB serial to an Arduino
+Uno. The Arduino drives a 3D-printed 4-DOF servo arm with a gripper: it picks the box, drops
+it at the place assigned to that colour, returns home and reports that it is ready for the
+next box.
+
+\textbf{Ready for production lines and warehouse sorting.} The cell is a scaled-down model of
+an industrial sorting station, and it was designed so that each part maps directly onto its
+industrial counterpart:
+\begin{itemize}
+  \item \textbf{Fixed pick spot = conveyor stop station.} On a production line, a conveyor
+  stops each item under the camera at a fixed position, exactly as the box is placed at
+  SortBot's pick spot. No change in the sorting logic is needed to work at the end of a belt.
+  \item \textbf{Handshake protocol like a PLC interlock.} The laptop and the controller
+  exchange \texttt{READY}, \texttt{BUSY} and \texttt{DONE} messages, the same pattern a PLC uses
+  to hand an item to a robot. A command is sent only when the arm is ready, so each item is
+  sorted exactly once. A conveyor or PLC can take the laptop's place in this exchange.
+  \item \textbf{Configurable destinations.} Each colour is mapped to a taught drop pose. In a
+  warehouse, the three places become three chutes, totes or lanes, and more classes can be
+  added by teaching more poses.
+  \item \textbf{On-site calibration.} Colour thresholds are stored in a file and tuned with a
+  calibration tool in the final operating environment, under its real lighting. This is the
+  same commissioning step an industrial vision system needs on every new site.
+  \item \textbf{Robust decision.} A colour is accepted only when 12 of the last 15 camera
+  frames agree, so a hand, a shadow or the arm passing through the view does not trigger a
+  wrong sort.
+\end{itemize}
+
+%% ------------------------- System architecture -------------------------
+\section{System Architecture}
+
+The system has four layers: perception, communication, motion and power
+(Figure~\ref{fig:arch}). Each layer has one job and a defined interface, so a layer can be
+replaced (for example an industrial camera or a PLC) without changing the others.
+
+\begin{figure}[h]
+\centering
+\begin{tikzpicture}[
+  font=\small,
+  box/.style={draw, rounded corners=2pt, align=center, minimum height=1.05cm,
+              inner sep=4pt, fill=white},
+  arr/.style={-{Stealth[length=2.2mm]}, thick},
+  lbl/.style={font=\scriptsize, align=center}
+]
+\node[box] (cam) {Camera\\(overhead,\\pick spot)};
+\node[box, right=1.3cm of cam] (tuner) {\texttt{hsv\_tuner.py}\\colour calibration};
+\node[box, below=0.7cm of tuner] (det) {\texttt{detector.py}\\HSV threshold $\cdot$ ROI\\12-of-15 frame vote};
+\begin{scope}[on background layer]
+\node[draw, dashed, rounded corners, fill=blue!5, inner sep=6pt,
+      fit=(tuner)(det), label={[font=\scriptsize\bfseries]above:Laptop (Python + OpenCV)}] (pc) {};
+\end{scope}
+\node[box, right=2.7cm of det] (uno) {Arduino Uno\\command parser\\pose sequencer\\smooth moves};
+\node[box, right=1.1cm of uno] (servo) {5 servos\\base $\cdot$ shoulder\\elbow $\cdot$ wrist\\gripper};
+\node[box, above=0.55cm of servo] (psu) {6\,V / 5\,A\\supply};
+
+\draw[arr] (cam.south) |- node[lbl, pos=0.75, below]{video} (det.west);
+\draw[arr, dashed] (tuner) -- node[lbl, fill=blue!5, inner sep=1pt]{\texttt{hsv\_ranges.json}} (det);
+\draw[arr, {Stealth[length=2.2mm]}-{Stealth[length=2.2mm]}] (det.east) -- node[lbl, above]{USB serial}
+      node[lbl, below, xshift=5pt]{\texttt{R/G/B} $\leftrightarrow$\\\texttt{READY/BUSY/DONE}} (uno.west);
+\draw[arr] (uno) -- node[lbl, above]{PWM} node[lbl, below]{50\,Hz} (servo);
+\draw[arr] (psu) -- node[lbl, right]{power} (servo);
+\draw[dashed] (psu.west) -| node[lbl, pos=0.25, above]{common GND} (uno.north);
+\end{tikzpicture}
+\caption{SortBot-4 system architecture.}
+\label{fig:arch}
+\end{figure}
+
+\textbf{Perception (laptop).} An overhead camera streams the work area to the laptop. The
+operator places a square region of interest (ROI) over the pick spot once and saves it. For
+every frame, the ROI is converted to HSV colour space and thresholded with one range per colour;
+the share of matching pixels gives a fraction for red, green and blue. The colour with the
+largest fraction is the frame's guess if it covers at least 30\% of the ROI; otherwise the
+spot counts as empty. The guesses of the last 15 frames are then voted on, and a colour is
+accepted only with at least 12 votes. HSV is used instead of RGB because hue stays nearly
+constant when the brightness of the light changes.
+
+\textbf{Communication (USB serial).} Laptop and Arduino exchange one ASCII line per message at
+115\,200 baud (Table~\ref{tab:proto}). After a \texttt{READY}, the laptop clears its old votes
+and ignores the next 0.5\,s of frames, so frames that still show the moving arm cannot vote
+for the next box. Debug lines from the Arduino start with \texttt{\#} and are ignored.
+
+\begin{table}[h]
+\centering\small
+\begin{tabularx}{0.92\textwidth}{@{}l l X@{}}
+\toprule
+Direction & Message & Meaning\\
+\midrule
+Laptop $\rightarrow$ Arduino & \texttt{R} / \texttt{G} / \texttt{B} & Box at the pick spot is red / green / blue: sort it\\
+Laptop $\rightarrow$ Arduino & \texttt{H} & Go to the home pose (testing)\\
+Arduino $\rightarrow$ Laptop & \texttt{READY} & At home, pick spot clear; sent after boot and after every \texttt{DONE}\\
+Arduino $\rightarrow$ Laptop & \texttt{BUSY} & Command accepted, arm moving\\
+Arduino $\rightarrow$ Laptop & \texttt{DONE} & Sequence finished, arm back at home\\
+Arduino $\rightarrow$ Laptop & \texttt{ERR} \textit{text} & Unknown command, or command received while busy (ignored)\\
+\bottomrule
+\end{tabularx}
+\caption{Laptop--Arduino communication protocol.}
+\label{tab:proto}
+\end{table}
+
+\textbf{Motion (Arduino Uno).} The Uno parses each command and runs a fixed sequence of
+\emph{taught joint poses}: approach the pick spot, close the gripper, lift, move to the drop
+pose of the received colour, open the gripper and return home. The poses are recorded once
+by jogging the arm, which avoids solving inverse kinematics on the microcontroller and gives
+repeatable motion. Servos are moved in small steps rather than one jump, to limit
+jerk on the printed links and current peaks on the supply. The Servo library generates the
+50\,Hz PWM signals; pins 0 and 1 are kept free for the serial link.
+
+\textbf{Power.} The servos are powered from a separate 6\,V / 5\,A supply, never from the
+Uno's 5\,V pin, which cannot supply the stall current of the servos. The supply ground is
+connected to the Uno ground so that the PWM signals share a common reference.
+
+%% ------------------------- Mechanical design -------------------------
+\section{Mechanical Design}
+
+The arm is a 4-DOF articulated (RRRR) manipulator with a servo gripper: a base yaw joint,
+followed by shoulder, elbow and wrist-pitch joints with parallel horizontal axes, so the arm
+works in a vertical plane that the base rotates. It is 3D-printed from the open design
+\emph{Robotic Arm with Servo (Arduino)} published on MakerWorld~\cite{arm}; all credit for the
+mechanical design goes to its designer. This design was chosen because it is made for
+standard hobby servos and an Arduino controller, which matches our electronics, and because
+its printed links could be produced quickly in PLA within the project timeline. Each joint is
+driven directly by an MG995 metal-gear servo, and the gripper is driven by its own servo.
+
+%% ------------------------- Operation -------------------------
+\section{Operation and Commissioning}
+
+One sorting cycle runs as follows: the Arduino sends \texttt{READY}; a box is placed at the
+pick spot; the laptop detects its colour by vote and sends \texttt{R}, \texttt{G} or
+\texttt{B}; the Arduino answers \texttt{BUSY}, performs the pick-and-place sequence and sends
+\texttt{DONE} followed by \texttt{READY}. Each side can be tested alone: the detector has a
+dry-run mode that imitates the Arduino's replies, and the firmware can be driven by typing
+commands into the Arduino serial monitor.
+
+Commissioning on site is the last step, done in the operating environment with the final
+camera mount, lighting and boxes: (1) place and save the ROI over the pick spot; (2) lock the
+camera's exposure and white balance; (3) tune and save the HSV range of each colour with the
+calibration tool; (4) check the coverage threshold and vote settings with real boxes. Tuning
+in the operating environment, rather than in the lab, ensures the thresholds match the light
+the system will actually work under.
+
+%% ------------------------- Conclusion -------------------------
+\section{Conclusion}
+
+SortBot-4 combines computer vision, serial communication, embedded servo control and a
+3D-printed mechanism into one sorting cell. Its layered architecture, PLC-style handshake,
+configurable destinations and on-site calibration make it a small-scale but faithful model of
+the sorting stations used on production lines and in warehouses, and a basis that can be
+scaled up with industrial cameras, conveyors and controllers.
+
+\begin{thebibliography}{9}\small
+\bibitem{arm} \emph{Robotic Arm with Servo (Arduino)}, MakerWorld, model 1134925.
+\url{https://makerworld.com/en/models/1134925-robotic-arm-with-servo-arduino}
+\bibitem{opencv} OpenCV, Open Source Computer Vision Library. \url{https://opencv.org}
+\end{thebibliography}
+
+\end{document}
